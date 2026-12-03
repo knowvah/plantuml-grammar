@@ -8,7 +8,7 @@
     "test": "node --test \"tests/textmate/**/*.test.mjs\" \"tests/package/*.test.mjs\" && npm test -w packages/engine"
   },
   "devDependencies": {
-    "semantic-release": "^25.0.8",
+    "semantic-release": "^25.0.9",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.2.0"
   },
