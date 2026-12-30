@@ -1,0 +1,6 @@
+@startuml
+start
+:a;
+@unpause
+stop
+@enduml

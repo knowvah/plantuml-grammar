@@ -136,3 +136,91 @@ def test_split_block_records_the_end_line() -> None:
     assert block.end is not None
     assert (block.end.number, block.end.text) == (3, "@endmindmap")
     assert split_block("@startuml\nA").end is None
+
+
+# --- raw source: joined lines, @pause / !exit, inner comments ------------------------------
+
+
+def raw_body(*body: str) -> list[tuple[int, str]]:
+    """``(number, text)`` of the raw-mode body of an ``@startuml`` block."""
+    block = split_block("\n".join(("@startuml", *body, "@enduml")), raw=True)
+    return [(ln.number, ln.text) for ln in block.body]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (["A \\", "B", "C"], [(2, "A B"), (4, "C")]),
+        (["A \\", "B \\", "C"], [(2, "A B C")]),
+        (["A \\\\", "B"], [(2, "A \\\\"), (3, "B")]),
+        (["A \\ ", "B"], [(2, "A \\ "), (3, "B")]),
+        (["A \\", "' c", "/' long", "end '/", "/' x '/B"], [(2, "A B")]),
+        (["' c \\", "B", "C"], [(4, "C")]),
+    ],
+)
+def test_raw_joins_lines_that_end_in_one_backslash(
+    body: list[str], expected: list[tuple[int, str]]
+) -> None:
+    assert raw_body(*body) == expected
+
+
+def test_raw_join_keeps_the_backslash_when_no_line_follows() -> None:
+    assert texts(split_block("A\\\n' c", raw=True).body) == ["A\\"]
+
+
+def test_raw_join_is_off_in_ditaa() -> None:
+    block = split_block("@startditaa\n+--\\\n| a |\n@endditaa", raw=True)
+    assert texts(block.body) == ["+--\\", "| a |"]
+
+
+def test_raw_join_can_swallow_the_end_line() -> None:
+    block = split_block("@startuml\nA \\\n@enduml", raw=True)
+    assert (texts(block.body), block.end) == (["A @enduml"], None)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (["A", "@pause", "x"], [(2, "A")]),
+        (["A", " !exit ", "x"], [(2, "A")]),
+        (["A", "!exit now", "x"], [(2, "A"), (3, "!exit now"), (4, "x")]),
+        (["A", "@pause", "x", "@unpause", "B"], [(2, "A"), (6, "B")]),
+        (["@unpause", "A"], [(2, "@unpause"), (3, "A")]),
+        (["@pause", "@append  B ", "' \\A C", "@apply D"], [(3, "B"), (4, "C")]),
+        (["/' open", "@pause", "'/", "@unpause", "A"], []),
+    ],
+)
+def test_raw_drops_paused_lines(body: list[str], expected: list[tuple[int, str]]) -> None:
+    assert raw_body(*body) == expected
+
+
+def test_raw_pause_keeps_the_end_line() -> None:
+    block = split_block("@startuml\n@pause\nx\n@enduml\ny", raw=True)
+    assert block.end == Line(4, "@enduml", "@enduml")
+
+
+def test_raw_start_line_ends_a_pause() -> None:
+    assert texts(split_block("@pause\n@startuml\nA\n@enduml", raw=True).body) == ["A"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("/' a '/ B", " B"),
+        ("  /' a '/ B /' c '/ D", " B /' c '/ D"),
+        ("A /' b '/", "A "),
+        ("A /' b '/ C /' d '/", "A /' b '/ C "),
+        ("A '/", "A '/"),
+        ("A /' b '/ C", "A /' b '/ C"),
+        ("A /'''b-1'''/ C /'''d'''/ E", "A  C  E"),
+        ("A /'''b c'''/ D", "A /'''b c'''/ D"),
+        ("/' a '/ B /'''c'''/ D", " B  D"),
+    ],
+)
+def test_raw_removes_inner_comments(text: str, expected: str) -> None:
+    assert raw_body(text) == [(2, expected)]
+
+
+def test_preprocessed_text_is_not_rewritten() -> None:
+    body = ["/' a '/ B", "C \\", "D", "@pause", "E"]
+    assert texts(split_block("\n".join(("@startuml", *body, "@enduml"))).body) == body

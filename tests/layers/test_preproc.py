@@ -247,6 +247,24 @@ def test_exit_drops_the_rest_of_the_block(models: ResolvedModels) -> None:
     assert (verdict["accepted"], verdict["diagram"]) == (True, "SEQUENCE")
 
 
+@pytest.mark.parametrize(
+    ("name", "line", "text"),
+    [
+        ("comment-leading-bad", 3, " ]]] bad"),
+        ("join-bad-itself", 3, "]]] bad"),
+        ("join-bad-later", 4, "]]] bad"),
+        ("pause-append-bad", 4, "]]] bad"),
+        ("pause-unpause-bad", 6, "]]] bad"),
+        ("unpause-alone", 4, "@unpause"),
+    ],
+)
+def test_failures_name_the_source_line_the_jar_names(
+    models: ResolvedModels, name: str, line: int, text: str
+) -> None:
+    source = (FIXTURES / "source" / f"{name}.puml").read_text()
+    assert failure(accepts(models, source, raw=True)) == (line, text)
+
+
 def test_multiline_json_affectation_is_one_directive(models: ResolvedModels) -> None:
     text = uml("!$x = {", '"a": {', '"b": 1', "}", "}", ARROW)
     assert accepts(models, text, raw=True)["accepted"] is True

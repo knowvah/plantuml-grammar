@@ -17,7 +17,8 @@
 // * `opaque`: the rest of the block is swallowed.
 // * Empty bodies: rejected at the start line unless the model has an `empty` context, which
 //   then sees the body followed by the end line; `empty_needs_end` refuses a truncated block.
-// * Raw mode: the preproc-layer model filters the body once per block, before any attempt.
+// * Raw mode: lines are joined, paused lines and inner comments dropped (source.ts), then
+//   the preproc-layer model filters the body once per block, before any attempt.
 //
 // Model problems (unsupported or uncompilable pattern, missing context) give status
 // `error`; an exhausted time budget gives `timeout`. The time budget is cooperative (D5).
@@ -54,7 +55,10 @@ export interface InterpreterOptions {
 }
 
 export interface AcceptsOptions {
-  /** Input is a raw block: run the preproc-layer model first. */
+  /**
+   * Input is a raw block, not preprocessed: join its lines, drop paused lines and inner
+   * comments, and run the preproc-layer model first.
+   */
   raw?: boolean;
   timeoutMs?: number;
 }
@@ -176,10 +180,11 @@ export class Interpreter {
 
   /** Contract C7. Line numbers are 1-based within `text`. */
   accepts(text: string, opts: AcceptsOptions = {}): Verdict {
-    let block = splitBlock(text);
+    const raw = opts.raw ?? false;
+    let block = splitBlock(text, raw);
     const deadline = new Deadline(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, this.#clock);
     try {
-      if ((opts.raw ?? false) && this.#preproc !== null) {
+      if (raw && this.#preproc !== null) {
         const body = this.#preprocess(this.#preproc, block.body, deadline);
         block = { start: block.start, keyword: block.keyword, body, end: block.end };
       }

@@ -249,3 +249,74 @@ describe("splitBlocks", () => {
     expect(splitBlocks("@startuml\r\r\nA\r\n@enduml\r\r\n")).toEqual(["@startuml\nA\n@enduml"]);
   });
 });
+
+describe("splitBlock, raw source", () => {
+  const rawBlock = (...body: string[]) => splitBlock(["@startuml", ...body, "@enduml"].join("\n"), true);
+  const rawBody = (...body: string[]) => rawBlock(...body).body.map((ln) => [ln.number, ln.text]);
+
+  it.each([
+    { body: ["A \\", "B", "C"], expected: [[2, "A B"], [4, "C"]] },
+    { body: ["A \\", "B \\", "C"], expected: [[2, "A B C"]] },
+    { body: ["A \\\\", "B"], expected: [[2, "A \\\\"], [3, "B"]] },
+    { body: ["A \\ ", "B"], expected: [[2, "A \\ "], [3, "B"]] },
+    { body: ["A \\", "' c", "/' long", "end '/", "/' x '/B"], expected: [[2, "A B"]] },
+    { body: ["' c \\", "B", "C"], expected: [[4, "C"]] },
+  ])("joins lines that end in one backslash: $body", ({ body, expected }) => {
+    expect(rawBody(...body)).toEqual(expected);
+  });
+
+  it("keeps the backslash when no line follows", () => {
+    expect(texts(splitBlock("A\\\n' c", true).body)).toEqual(["A\\"]);
+  });
+
+  it("does not join in ditaa", () => {
+    const block = splitBlock("@startditaa\n+--\\\n| a |\n@endditaa", true);
+    expect(texts(block.body)).toEqual(["+--\\", "| a |"]);
+  });
+
+  it("lets a join swallow the end line", () => {
+    const block = splitBlock("@startuml\nA \\\n@enduml", true);
+    expect(texts(block.body)).toEqual(["A @enduml"]);
+    expect(block.end).toBeNull();
+  });
+
+  it.each([
+    { body: ["A", "@pause", "x"], expected: [[2, "A"]] },
+    { body: ["A", " !exit ", "x"], expected: [[2, "A"]] },
+    { body: ["A", "!exit now", "x"], expected: [[2, "A"], [3, "!exit now"], [4, "x"]] },
+    { body: ["A", "@pause", "x", "@unpause", "B"], expected: [[2, "A"], [6, "B"]] },
+    { body: ["@unpause", "A"], expected: [[2, "@unpause"], [3, "A"]] },
+    { body: ["@pause", "@append  B ", "' \\A C", "@apply D"], expected: [[3, "B"], [4, "C"]] },
+    { body: ["/' open", "@pause", "'/", "@unpause", "A"], expected: [] },
+  ])("drops paused lines: $body", ({ body, expected }) => {
+    expect(rawBody(...body)).toEqual(expected);
+  });
+
+  it("keeps the end line of a paused block", () => {
+    const block = splitBlock("@startuml\n@pause\nx\n@enduml\ny", true);
+    expect(block.end).toEqual({ number: 4, text: "@enduml", trimmed: "@enduml" });
+  });
+
+  it("ends a pause at a start line", () => {
+    expect(texts(splitBlock("@pause\n@startuml\nA\n@enduml", true).body)).toEqual(["A"]);
+  });
+
+  it.each([
+    { text: "/' a '/ B", expected: " B" },
+    { text: "  /' a '/ B /' c '/ D", expected: " B /' c '/ D" },
+    { text: "A /' b '/", expected: "A " },
+    { text: "A /' b '/ C /' d '/", expected: "A /' b '/ C " },
+    { text: "A '/", expected: "A '/" },
+    { text: "A /' b '/ C", expected: "A /' b '/ C" },
+    { text: "A /'''b-1'''/ C /'''d'''/ E", expected: "A  C  E" },
+    { text: "A /'''b c'''/ D", expected: "A /'''b c'''/ D" },
+    { text: "/' a '/ B /'''c'''/ D", expected: " B  D" },
+  ])("removes inner comments: $text", ({ text, expected }) => {
+    expect(rawBody(text)).toEqual([[2, expected]]);
+  });
+
+  it("leaves preprocessed text alone", () => {
+    const body = ["/' a '/ B", "C \\", "D", "@pause", "E"];
+    expect(texts(splitBlock(["@startuml", ...body, "@enduml"].join("\n")).body)).toEqual(body);
+  });
+});

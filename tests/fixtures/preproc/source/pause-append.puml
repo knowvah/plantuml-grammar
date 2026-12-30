@@ -1,0 +1,7 @@
+@startuml
+A -> B
+@pause
+]]] ignored
+@append B -> A
+' @a A -> C
+@enduml

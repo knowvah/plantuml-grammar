@@ -1,0 +1,5 @@
+@startuml
+' note \
+]]] part of the comment
+A -> B
+@enduml

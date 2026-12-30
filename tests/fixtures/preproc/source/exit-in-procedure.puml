@@ -1,0 +1,6 @@
+@startuml
+!procedure $p()
+!exit
+!endprocedure
+A -> B
+@enduml

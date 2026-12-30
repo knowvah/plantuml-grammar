@@ -155,9 +155,8 @@ as is (`command/SingleLineCommand2.java:76-81` `myTrim2`, called at `:93`, match
 `trim: false` selects the first behaviour (`single` only). The text is `Line.text`, the line
 as `preproc/ReadLineReader.java:89-102` returns it: `readLine` ends a line at `\n`, `\r` or
 `\r\n`, a leading U+FEFF is dropped, and U+2013 becomes `-`; tabs and trailing blanks are
-kept (nothing else rewrites the text before the command loop; inner `/' ... '/` comment
-removal, `StringLocated.removeInnerComment`, is not reproduced). The translator emits
-`trim: false` for every extracted command whose `doTrim` field is false (`SingleLineCommand2`
+kept. Raw mode also joins lines and removes inner comments first (see "Raw mode"). The
+translator emits `trim: false` for every extracted command whose `doTrim` field is false (`SingleLineCommand2`
 and `UBrexSingleLineCommand2` both carry the field; at 97a5992 only IRegex commands use
 `false`: 23 classes, 25 command instances). A regex that never expected leading blanks now
 fails on an indented line, exactly like upstream, so hand-written overrides of those entries
@@ -478,8 +477,11 @@ Decision D3 splits PlantUML syntax into layers, each a set of models:
 | `shared` | Pieces reused by several models (colors, creole, arrows). |
 
 **Raw mode (L1 hook).** `accepts(models, block, raw=True)` takes an unpreprocessed
-block: if a `layer: preproc` model exists, every body line (after comment removal) is
-first offered to it, with its own context stack starting at `main`; kinds, `multiline`,
+block. The source is first rewritten as upstream does before its preprocessor runs
+(`tools/interp/source.py`): a line that ends in one backslash is joined to the next one and
+keeps its own line number, lines after `@pause` or `!exit` are dropped, and inline
+`/' ... '/` comments are removed. Then, if a `layer: preproc` model exists, every body line
+(after comment removal) is first offered to it, with its own context stack starting at `main`; kinds, `multiline`,
 `join`, `push`/`pop`/`set` behave exactly as for diagram rules. Matched lines are
 consumed; the remaining lines form the body the diagram models see. Upstream
 preprocesses the whole block before any factory runs (`BlockUmlBuilder.java:95`), so

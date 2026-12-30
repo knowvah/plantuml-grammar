@@ -1,0 +1,7 @@
+@startuml
+A -> B
+!exit
+]]] ignored
+@unpause
+B -> A
+@enduml

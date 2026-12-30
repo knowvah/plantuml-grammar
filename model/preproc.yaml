@@ -44,11 +44,13 @@
 # * Upstream keeps independent if / while / foreach / sub stacks (TMemory,
 #   CodeIteratorSub): `!if`…`!while`…`!endif`…`!endwhile` is valid there; here contexts
 #   nest strictly, so the crossed closer reaches the diagram. A missing !endsub
-#   (CodeIteratorSub.java:83-99) and an `!exit` inside a procedure body are not detected.
+#   (CodeIteratorSub.java:83-99) is not detected.
 # * Expressions are lexed permissively upstream (tim/expression/TokenType.java:82-124:
 #   anything is PLAIN_TEXT); EXPR only requires closed quotes and balanced parentheses up
 #   to depth 6. JSON values are not validated beyond their first and last line.
-# * `@append` lines after `!exit` (utils/StartUtils.java:154-162) are not modelled.
+# * `@pause`, `!exit` and `@append` are applied to the source lines before this model
+#   sees them (tools/interp/source.py), as BlockUmlBuilder does. The `!exit` rule below
+#   keeps the directive in the model; raw mode never reaches it.
 schema_version: 1
 id: preproc
 layer: preproc
