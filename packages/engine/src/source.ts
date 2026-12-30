@@ -20,10 +20,21 @@
 //   opens a block (discarding any unterminated one, :101-104), the first end line closes
 //   it (:126-135), and text outside blocks is ignored (:113).
 //
-// Known gaps: @pause / @unpause / !exit (BlockUmlBuilder.java:105-125) are not modelled
-// by splitBlocks, which also sees comments the preprocessor would remove.
-// StringLocated.removeInnerComment (ReadFilterQuoteComment.java:76) strips inline
-// `/' ... '/` from kept lines; it is not reproduced.
+// Raw source only (`splitBlock(text, true)`; preprocessed text went through these
+// already), in upstream's order:
+//
+// * preproc2/ReadFilterMergeLines.java:58-80: a line that ends in one backslash is joined
+//   to the next line that is not a comment, except in ditaa blocks. The joined line keeps
+//   the location of its first line (text/StringLocated.java:170-175).
+// * BlockUmlBuilder.java:100-135: `@pause` and `!exit` drop lines until `@unpause`, a
+//   start line or the end line; `@append x` (utils/StartUtils.java:154-163) keeps `x`.
+//   This runs before comments are removed, so it also acts inside them.
+// * StringLocated.java:208-238 (removeInnerComment): inline `/' ... '/` at either end of a
+//   kept line is removed, and `/'''word'''/` anywhere in it.
+//
+// Known gaps: splitBlocks sees each line before joins, so it ends a block at an end line
+// that a join would swallow. preproc/UncommentReadLine.java:59-82 removes the text before
+// a start line or `@unpause` (`// @unpause`) from the lines after it; it is not reproduced.
 //
 // JS `trim()` and `\s` differ from Python `str.strip()` / `isspace()` (they include
 // U+FEFF and omit U+001C-U+001F and U+0085), so the Python sets are spelled out below.
@@ -53,6 +64,13 @@ const DIRECTIVE_MARKS: ReadonlySet<string> = new Set(["@", "\\"]);
 const LINE_COMMENT = "'";
 const LONG_COMMENT_START = "/'";
 const LONG_COMMENT_END = "'/";
+const PAUSE_WORD = "pause";
+const UNPAUSE_WORD = "unpause";
+const EXIT_DIRECTIVE = "!exit";
+const DITAA_KEYWORD = "ditaa";
+const JOIN_MARK = "\\";
+const APPEND = /^\W*[@\\](?:append|a)\b/i;
+const MARK_COMMENT = /\/'''[-\w]*'''\//g;
 const EMBEDDED_START = "{{";
 const EMBEDDED_END = "}}";
 const EMBEDDED_DEFAULT = "uml";
@@ -158,6 +176,89 @@ export function isEmbeddedEnd(text: string): boolean {
   return pyStrip(text) === EMBEDDED_END;
 }
 
+function makeLine(number: number, text: string): Line {
+  return { number, text, trimmed: trin(text) };
+}
+
+/** `StringLocated.removeInnerComment` (StringLocated.java:208-238). */
+export function removeInnerComment(line: Line): Line {
+  let text = line.text;
+  if (line.trimmed.startsWith(LONG_COMMENT_START) && text.includes(LONG_COMMENT_END)) {
+    text = text.slice(text.indexOf(LONG_COMMENT_END) + LONG_COMMENT_END.length);
+  } else if (line.trimmed.endsWith(LONG_COMMENT_END) && text.includes(LONG_COMMENT_START)) {
+    text = text.slice(0, text.lastIndexOf(LONG_COMMENT_START));
+  }
+  text = text.replace(MARK_COMMENT, "");
+  return text === line.text ? line : makeLine(line.number, text);
+}
+
+const opensLongComment = (line: Line): boolean =>
+  line.trimmed.startsWith(LONG_COMMENT_START) && !line.trimmed.includes(LONG_COMMENT_END);
+
+/** The first line from `from` on that is not a comment, and the index after it. */
+function nextUncommented(lines: readonly Line[], from: number): { line: Line | null; next: number } {
+  let inLong = false;
+  for (let i = from; i < lines.length; i += 1) {
+    const line = lines[i] as Line;
+    if (inLong) {
+      inLong = !line.trimmed.endsWith(LONG_COMMENT_END);
+    } else if (opensLongComment(line)) {
+      inLong = true;
+    } else if (stripComments([line]).length > 0) {
+      return { line: removeInnerComment(line), next: i + 1 };
+    }
+  }
+  return { line: null, next: lines.length };
+}
+
+/** `StringUtils.endsWithBackslash` (StringUtils.java:457-459). */
+const endsWithJoinMark = (text: string): boolean =>
+  text.endsWith(JOIN_MARK) && !text.endsWith(JOIN_MARK + JOIN_MARK);
+
+/** Join lines that end in a backslash like `ReadFilterMergeLines` (:58-80). */
+export function mergeLines(lines: readonly Line[]): Line[] {
+  const merged: Line[] = [];
+  let joins = true;
+  let i = 0;
+  while (i < lines.length) {
+    let line = lines[i] as Line;
+    i += 1;
+    if (isStartDirective(line.text) && startKeyword(line.text).startsWith(DITAA_KEYWORD)) joins = false;
+    if (isEndDirective(line.text)) joins = true;
+    while (joins && endsWithJoinMark(line.text)) {
+      const following = nextUncommented(lines, i);
+      i = following.next;
+      if (following.line === null) break;
+      line = makeLine(line.number, line.text.slice(0, -JOIN_MARK.length) + following.line.text);
+    }
+    merged.push(line);
+  }
+  return merged;
+}
+
+/** `StartUtils.getPossibleAppend`: what `@append` keeps of a paused line, if any. */
+function appended(line: Line): Line[] {
+  const found = APPEND.exec(line.text);
+  return found === null ? [] : [makeLine(line.number, trin(line.text.slice(found[0].length)))];
+}
+
+const pauses = (text: string): boolean =>
+  directiveWord(text, PAUSE_WORD) !== null || pyStrip(text) === EXIT_DIRECTIVE;
+
+/** The lines `BlockUmlBuilder` (:100-135) keeps, up to the first end line. */
+export function dropPaused(lines: readonly Line[]): Line[] {
+  const kept: Line[] = [];
+  let paused = false;
+  for (const line of lines) {
+    if (isStartDirective(line.text)) paused = false;
+    if (pauses(line.text)) paused = true;
+    if (isEndDirective(line.text)) return [...kept, line];
+    kept.push(...(paused ? appended(line) : [line]));
+    if (directiveWord(line.text, UNPAUSE_WORD) !== null) paused = false;
+  }
+  return kept;
+}
+
 /** Drop comment lines exactly like `ReadFilterQuoteComment.readLine` (:52-77). */
 export function stripComments(lines: readonly Line[]): Line[] {
   const kept: Line[] = [];
@@ -186,13 +287,12 @@ export function stripComments(lines: readonly Line[]): Line[] {
  * Split into start line, keyword and the lines the command loop iterates.
  *
  * A block without a leading `@start` line is treated as body only (the harness may hand
- * over bare bodies); `keyword` is then `null`.
+ * over bare bodies); `keyword` is then `null`. `raw`: the text has not been preprocessed,
+ * so lines are joined and paused lines and inner comments are dropped.
  */
-export function splitBlock(blockText: string): Block {
-  const lines = blockText.split(LINE_BREAKS).map((raw, index): Line => {
-    const text = readLine(raw);
-    return { number: index + 1, text, trimmed: trin(text) };
-  });
+export function splitBlock(blockText: string, raw = false): Block {
+  const source = blockText.split(LINE_BREAKS).map((text, index) => makeLine(index + 1, readLine(text)));
+  const lines = raw ? dropPaused(mergeLines(source)) : source;
   const first = lines.findIndex((ln) => ln.trimmed !== "");
   const head = first === -1 ? undefined : lines[first];
   let start: Line | null = null;
@@ -206,7 +306,7 @@ export function splitBlock(blockText: string): Block {
   const body: Line[] = [];
   for (const line of stripComments(rest)) {
     if (isEndDirective(line.text)) return { start, keyword, body, end: line };
-    body.push(line);
+    body.push(raw ? removeInnerComment(line) : line);
   }
   return { start, keyword, body, end: null };
 }

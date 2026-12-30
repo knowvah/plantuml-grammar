@@ -1,0 +1,5 @@
+@startuml
+A -> B
+@pause
+@append ]]] bad
+@enduml

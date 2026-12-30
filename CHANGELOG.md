@@ -9,6 +9,13 @@ and the `Verdict` type).
 
 ## [Unreleased]
 
+### Fixed
+- With `raw: true`, `accepts` no longer rejects valid blocks whose source upstream rewrites
+  before it preprocesses them (#20): a line that ends in a backslash is joined to the next
+  one, lines after `@pause` or `!exit` are dropped until `@unpause` (`@append` lines are
+  kept), and `/' ... '/` comments at the start or end of a line are removed. A failure in
+  a joined line names its first line, as the jar does.
+
 ### Changed
 - The engine's stated runtime floor is current browsers and JetBrains IDEs from 2026.2
   (Chromium 144) instead of "JCEF 122", and the test that confined the engine JSON to

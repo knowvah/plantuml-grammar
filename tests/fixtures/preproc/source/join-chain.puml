@@ -1,0 +1,6 @@
+@startuml
+A -> \
+B : \
+one
+B -> A
+@enduml

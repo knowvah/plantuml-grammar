@@ -68,7 +68,8 @@ Upstream semantics mirrored (all at 97a5992):
   needs exactly two (``eggs/PSystemWelcomeFactory.java:52``). Without the key a
   truncated empty block is accepted (``PSystemBasicFactory.createSystem`` returns the
   system when the iterator runs out, ``command/PSystemBasicFactory.java:101``).
-* Raw mode (``raw=True``, the L1 hook): input is a raw block, not preprocessed text. If a
+* Raw mode (``raw=True``, the L1 hook): input is a raw block, not preprocessed text. Lines
+  are joined, and paused lines and inner comments dropped (``tools.interp.source``). If a
   ``layer: preproc`` model exists, every body line (after comment removal) is first
   offered to it, with its own context stack starting at ``main``; kinds, ``multiline``,
   ``join``, ``push``, ``pop`` and ``set`` behave exactly as for diagram rules. Lines a
@@ -201,7 +202,7 @@ class Interpreter:
         self, block_text: str, timeout_s: float = DEFAULT_TIMEOUT_S, raw: bool = False
     ) -> Verdict:
         """Contract I3. Line numbers are 1-based within ``block_text``."""
-        block = split_block(block_text)
+        block = split_block(block_text, raw)
         deadline = Deadline(timeout_s, self._clock)
         try:
             if raw and self._preproc is not None:

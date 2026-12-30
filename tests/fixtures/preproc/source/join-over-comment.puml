@@ -1,0 +1,7 @@
+@startuml
+A -> \
+' skipped
+/' skipped
+too '/
+B : one
+@enduml

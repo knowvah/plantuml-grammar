@@ -1,0 +1,3 @@
+@startuml
+A -> /' mid '/ B : x
+@enduml

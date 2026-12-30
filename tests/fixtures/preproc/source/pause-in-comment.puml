@@ -1,0 +1,8 @@
+@startuml
+A -> B
+/' open
+@pause
+close '/
+@unpause
+]]] still a comment
+@enduml
