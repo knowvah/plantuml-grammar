@@ -18,12 +18,15 @@
 // * Empty bodies: rejected at the start line unless the model has an `empty` context, which
 //   then sees the body followed by the end line; `empty_needs_end` refuses a truncated block.
 // * Raw mode: lines are joined, paused lines and inner comments dropped (source.ts), then
-//   the preproc-layer model filters the body once per block, before any attempt.
+//   the preproc-layer model filters the body once per block, before any attempt. Nothing is
+//   expanded: a rejection that expansion could explain is `uncertain` (directives.ts).
 //
 // Model problems (unsupported or uncompilable pattern, missing context) give status
 // `error`; an exhausted time budget gives `timeout`. The time budget is cooperative (D5).
 import { BlockTimeout, Deadline } from "./deadline.js";
 import type { Clock } from "./deadline.js";
+import { jsonValueEnd, mayExplain } from "./directives.js";
+import type { Preprocessed } from "./directives.js";
 import { Dispatcher } from "./dispatch.js";
 import type { ModelRef, StartMap } from "./dispatch.js";
 import { ModelError, UnknownContextError } from "./load.js";
@@ -37,12 +40,15 @@ import {
   STATUS_OK,
   STATUS_REJECT,
   STATUS_TIMEOUT,
+  STATUS_UNCERTAIN,
 } from "./types.js";
 import type { Status, Verdict } from "./types.js";
 
 export const MAIN_CONTEXT = "main";
 export const EMPTY_CONTEXT = "empty";
 export const PREPROC_LAYER = "preproc";
+/** Preproc contexts whose lines always reach the diagram; the others are branches and loops. */
+const UNCONDITIONAL_CONTEXTS: ReadonlySet<string> = new Set([MAIN_CONTEXT, "sub_body"]);
 export const DEFAULT_TIMEOUT_MS = 10_000;
 /** Progress value of a failure before any line was consumed (an empty-body rejection). */
 const NO_PROGRESS = -1;
@@ -115,6 +121,12 @@ function verdict(status: Status, model: ModelRef | null = null, failed: Line | n
   };
 }
 
+/** `uncertain` instead of `reject` where the preprocessor may explain the failure. */
+function qualify(judged: Verdict, pre: Preprocessed): Verdict {
+  if (judged.status !== STATUS_REJECT || judged.firstFailure === null) return judged;
+  return mayExplain(pre, judged.firstFailure.line) ? { ...judged, status: STATUS_UNCERTAIN } : judged;
+}
+
 const isEmpty = (body: readonly Line[]): boolean => !body.some((line) => line.trimmed !== "");
 
 /** An `empty_needs_end` model refuses a block that has a start line but no end line. */
@@ -185,8 +197,9 @@ export class Interpreter {
     const deadline = new Deadline(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, this.#clock);
     try {
       if (raw && this.#preproc !== null) {
-        const body = this.#preprocess(this.#preproc, block.body, deadline);
-        block = { start: block.start, keyword: block.keyword, body, end: block.end };
+        const pre = this.#preprocess(this.#preproc, block.body, deadline);
+        block = { start: block.start, keyword: block.keyword, body: pre.body, end: block.end };
+        return qualify(this.#decide(block, deadline), pre);
       }
       return this.#decide(block, deadline);
     } catch (error) {
@@ -246,22 +259,28 @@ export class Interpreter {
     return goTo(commit(st, step, at.i));
   }
 
-  /** Lines the preproc model does not consume, in order (raw mode). */
-  #preprocess(model: ModelRef, body: readonly Line[], deadline: Deadline): Line[] {
+  /** Split the body into the lines the preproc model consumes and the rest (raw mode). */
+  #preprocess(model: ModelRef, body: readonly Line[], deadline: Deadline): Preprocessed {
     const stack = [MAIN_CONTEXT];
     const kept: Line[] = [];
+    const directives: Line[] = [];
+    const branch = new Set<number>();
     let i = 0;
     while (i < body.length) {
       const step = this.#candidate(model.id, stack.at(-1) ?? MAIN_CONTEXT, body, { i, first: 0 }, deadline);
       if (step === null) {
-        kept.push(body[i] ?? EMPTY_LINE);
+        const line = body[i] ?? EMPTY_LINE;
+        kept.push(line);
+        if (stack.some((name) => !UNCONDITIONAL_CONTEXTS.has(name))) branch.add(line.number);
         i += 1;
       } else {
         apply(stack, step.rule);
-        i = step.next;
+        const next = jsonValueEnd(body, i) ?? step.next;
+        directives.push(...body.slice(i, next));
+        i = next;
       }
     }
-    return kept;
+    return { body: kept, directives, branch };
   }
 
   /** `PSystemCommandFactory.getCandidate` (:223-247), from rule `at.first` on. */

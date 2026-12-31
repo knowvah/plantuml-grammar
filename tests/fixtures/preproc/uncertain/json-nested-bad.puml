@@ -1,0 +1,6 @@
+@startuml
+!$x = {"a": [
+{"b": 1}
+]}
+]]] bad
+@enduml

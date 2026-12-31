@@ -1,0 +1,8 @@
+@startuml
+!define X 1
+!procedure $p()
+A -> B
+!endprocedure
+A -> B : X
+]]] bad
+@enduml

@@ -6,12 +6,15 @@ export const ENGINE_FORMAT = 1;
 
 export const STATUS_OK = "ok";
 export const STATUS_REJECT = "reject";
+/** Rejected, but the preprocessor, which raw mode does not run, may explain the failure. */
+export const STATUS_UNCERTAIN = "uncertain";
 export const STATUS_TIMEOUT = "timeout";
 export const STATUS_ERROR = "error";
 
 export type Status =
   | typeof STATUS_OK
   | typeof STATUS_REJECT
+  | typeof STATUS_UNCERTAIN
   | typeof STATUS_TIMEOUT
   | typeof STATUS_ERROR;
 

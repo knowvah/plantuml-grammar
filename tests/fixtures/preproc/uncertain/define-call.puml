@@ -1,0 +1,4 @@
+@startuml
+!define mod(x) class x
+mod(A)
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+%set_variable_value("$foo", "42")
+A -> B : $foo
+@enduml

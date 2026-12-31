@@ -486,7 +486,10 @@ keeps its own line number, lines after `@pause` or `!exit` are dropped, and inli
 consumed; the remaining lines form the body the diagram models see. Upstream
 preprocesses the whole block before any factory runs (`BlockUmlBuilder.java:95`), so
 this filter runs once per block. A block whose non-blank lines are all consumed is an
-empty body. With `raw=False` (default; L2 input is already preprocessed) the preproc
+empty body. Nothing is expanded, so a rejection that expansion could explain has status
+`uncertain` instead of `reject` (`tools/interp/directives.py`): the failing line is in a
+branch or loop, or uses a name that a directive declares or an include may declare. A JSON
+value assigned over several lines is consumed up to its last bracket. With `raw=False` (default; L2 input is already preprocessed) the preproc
 model is ignored.
 
 ## Generated grammars (`dist/`)
