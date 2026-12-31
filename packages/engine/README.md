@@ -76,6 +76,16 @@ accepts(engine, "@startuml\n)(*&^\n@enduml");
 // { accepted: false, ..., status: "reject", firstFailure: { line: 2, text: ")(*&^" } }
 ```
 
+`status` says how far to trust the verdict:
+
+| `status` | `accepted` | Meaning |
+|---|---|---|
+| `ok` | `true` | Valid. |
+| `reject` | `false` | `firstFailure` is not valid PlantUML. |
+| `uncertain` | `false` | Only with `raw: true`: `firstFailure` may be valid once the preprocessor has run, because the line uses a macro, procedure or variable, or is in a branch or loop. Ask a renderer. |
+| `timeout` | `false` | The time budget ran out. |
+| `error` | `false` | The model could not judge the block. |
+
 In a browser, fetch `plantuml.engine.json` and pass the parsed object to `loadEngine`. The
 model is 4.4 MB (148 KB gzip). `Interpreter` reuses compiled rules across blocks; `accepts`
 also takes `{ timeoutMs, raw }` (`raw: true` runs the preprocessor first).

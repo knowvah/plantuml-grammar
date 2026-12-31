@@ -9,12 +9,22 @@ and the `Verdict` type).
 
 ## [Unreleased]
 
+### Added
+- Verdict status `uncertain` (#21). With `raw: true` the engine does not expand the
+  preprocessor, so it rejects valid blocks that rely on it. Such a rejection now has status
+  `uncertain` instead of `reject` when the failing line is in a `!if`, `!while` or
+  `!foreach` body, or uses a name the preprocessor may replace: a declared procedure,
+  function, macro or variable, a `%function(`, or any `name(` or `$name` after an include
+  or theme. `accepted` is still `false`, and `firstFailure` is unchanged.
+
 ### Fixed
 - With `raw: true`, `accepts` no longer rejects valid blocks whose source upstream rewrites
   before it preprocesses them (#20): a line that ends in a backslash is joined to the next
   one, lines after `@pause` or `!exit` are dropped until `@unpause` (`@append` lines are
   kept), and `/' ... '/` comments at the start or end of a line are removed. A failure in
   a joined line names its first line, as the jar does.
+- With `raw: true`, a JSON value assigned over several lines is read to its end when it
+  holds nested arrays or objects, instead of rejecting the block at one of its lines.
 
 ### Changed
 - The engine's stated runtime floor is current browsers and JetBrains IDEs from 2026.2

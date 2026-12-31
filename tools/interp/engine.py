@@ -77,8 +77,9 @@ Upstream semantics mirrored (all at 97a5992):
   the whole block before any factory runs (``BlockUmlBuilder.java:95``), so this runs as
   a filter once per block: every factory attempt sees the same lines, which is the same
   as resetting the preproc stack per attempt. A block whose non-blank lines are all
-  consumed is an empty body. With ``raw=False`` (L2 input, already preprocessed) the
-  preproc model is ignored.
+  consumed is an empty body. Nothing is expanded, so a rejection that expansion could
+  explain has status ``uncertain`` (``tools.interp.directives``). With ``raw=False``
+  (L2 input, already preprocessed) the preproc model is ignored.
 
 Known semantic gaps (upstream behavior the model cannot represent, so the interpreter
 may accept what the jar rejects): ``executeArg``/``execute`` results (e.g. unknown
@@ -99,8 +100,16 @@ from dataclasses import dataclass
 
 import regex
 
-from tools.interp import STATUS_ERROR, STATUS_OK, STATUS_REJECT, STATUS_TIMEOUT, Verdict
+from tools.interp import (
+    STATUS_ERROR,
+    STATUS_OK,
+    STATUS_REJECT,
+    STATUS_TIMEOUT,
+    STATUS_UNCERTAIN,
+    Verdict,
+)
 from tools.interp.compile import PartError
+from tools.interp.directives import Preprocessed, json_value_end, may_explain
 from tools.interp.dispatch import Dispatcher
 from tools.interp.rules import ACTION_POP, ACTION_PUSH, ACTION_SET, Rule, RuleBook
 from tools.interp.scan import BlockTimeout, Deadline
@@ -111,6 +120,8 @@ from tools.model.java_regex import JavaRegexError
 MAIN_CONTEXT = "main"
 EMPTY_CONTEXT = "empty"
 PREPROC_LAYER = "preproc"
+# Preproc contexts whose lines always reach the diagram; the others are branches and loops.
+UNCONDITIONAL_CONTEXTS = frozenset({MAIN_CONTEXT, "sub_body"})
 DEFAULT_TIMEOUT_S = 10.0
 MODEL_ERRORS = (regex.error, KeyError, PartError, JavaRegexError)
 _Step = tuple[Rule, int, int]
@@ -127,6 +138,16 @@ def _verdict(
         "model": model.id if model else None,
         "status": status,  # type: ignore[typeddict-item]
     }
+
+
+def _qualify(verdict: Verdict, pre: Preprocessed) -> Verdict:
+    """``uncertain`` instead of ``reject`` where the preprocessor may explain the failure."""
+    failure = verdict["first_failure"]
+    if verdict["status"] != STATUS_REJECT or failure is None:
+        return verdict
+    if not may_explain(pre, failure["line"]):
+        return verdict
+    return {**verdict, "status": STATUS_UNCERTAIN}
 
 
 def _is_empty(body: list[Line]) -> bool:
@@ -206,8 +227,9 @@ class Interpreter:
         deadline = Deadline(timeout_s, self._clock)
         try:
             if raw and self._preproc is not None:
-                body = self._preprocess(self._preproc, block.body, deadline)
-                block = Block(block.start, block.keyword, body, block.end)
+                pre = self._preprocess(self._preproc, block.body, deadline)
+                block = Block(block.start, block.keyword, pre.body, block.end)
+                return _qualify(self._decide(block, deadline), pre)
             return self._decide(block, deadline)
         except BlockTimeout:
             return _verdict(STATUS_TIMEOUT)
@@ -276,20 +298,28 @@ class Interpreter:
                 _apply(stack, step[0])
                 i = step[1]
 
-    def _preprocess(self, model: ResolvedModel, body: list[Line], deadline: Deadline) -> list[Line]:
-        """Lines the preproc model does not consume, in order (raw mode)."""
+    def _preprocess(
+        self, model: ResolvedModel, body: list[Line], deadline: Deadline
+    ) -> Preprocessed:
+        """Split the body into the lines the preproc model consumes and the rest (raw mode)."""
         stack = [MAIN_CONTEXT]
         kept: list[Line] = []
+        directives: list[Line] = []
+        branch: set[int] = set()
         i = 0
         while i < len(body):
             step = self._candidate(model, stack[-1], body, i, deadline)
             if step is None:
                 kept.append(body[i])
+                if not UNCONDITIONAL_CONTEXTS.issuperset(stack):
+                    branch.add(body[i].number)
                 i += 1
             else:
                 _apply(stack, step[0])
-                i = step[1]
-        return kept
+                after = json_value_end(body, i) or step[1]
+                directives.extend(body[i:after])
+                i = after
+        return Preprocessed(kept, directives, branch)
 
     def _candidate(
         self,

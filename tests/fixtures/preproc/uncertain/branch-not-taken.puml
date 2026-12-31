@@ -1,0 +1,7 @@
+@startuml
+!if (1 == 2)
+]]] not PlantUML
+!else
+A -> B
+!endif
+@enduml

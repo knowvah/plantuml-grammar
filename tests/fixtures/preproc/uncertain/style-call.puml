@@ -1,0 +1,14 @@
+@startuml
+!procedure $p($a)
+.$a {
+LineColor red
+}
+!endprocedure
+<style>
+.b {
+LineColor blue
+}
+$p(c)
+</style>
+class A
+@enduml

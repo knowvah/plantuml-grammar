@@ -12,10 +12,11 @@ from typing import Literal, TypedDict
 
 STATUS_OK = "ok"
 STATUS_REJECT = "reject"
+STATUS_UNCERTAIN = "uncertain"
 STATUS_TIMEOUT = "timeout"
 STATUS_ERROR = "error"
 
-Status = Literal["ok", "reject", "timeout", "error"]
+Status = Literal["ok", "reject", "uncertain", "timeout", "error"]
 
 
 class FirstFailure(TypedDict):
@@ -28,7 +29,8 @@ class FirstFailure(TypedDict):
 class Verdict(TypedDict):
     """Contract I3. ``diagram`` is the upstream ``DiagramType`` name of the accepting
     model (compare with the oracle's ``diagram_type``); ``model`` (additive) is its id.
-    Both are ``None`` unless a model accepted the block."""
+    Both are ``None`` unless a model accepted the block. Status ``uncertain`` (raw mode) is
+    a rejection the preprocessor may explain; see ``tools.interp.directives``."""
 
     accepted: bool
     diagram: str | None

@@ -62,6 +62,16 @@ SEMANTIC_GAPS = {
     "forms/startsub-unclosed.puml": "a missing !endsub is an error "
     "(tim/iterator/CodeIteratorSub.java:83-99); !startsub pushes a context so the sub "
     "body reaches the diagram, which cannot also check for the closing line",
+    **{
+        f"uncertain/{name}.puml": "raw mode does not expand or evaluate; status ``uncertain``"
+        for name in (
+            "procedure-call",
+            "define-call",
+            "branch-not-taken",
+            "set-variable",
+            "style-call",
+        )
+    },
     "forms/call-dollar-procedure.puml": "a procedure call expands to its body at the "
     "call site; raw mode does not expand, so the call line reaches the diagram",
 }
@@ -263,6 +273,28 @@ def test_failures_name_the_source_line_the_jar_names(
 ) -> None:
     source = (FIXTURES / "source" / f"{name}.puml").read_text()
     assert failure(accepts(models, source, raw=True)) == (line, text)
+
+
+@pytest.mark.parametrize(
+    ("name", "status", "line"),
+    [
+        ("procedure-call", "uncertain", 5),
+        ("define-call", "uncertain", 3),
+        ("branch-not-taken", "uncertain", 3),
+        ("set-variable", "uncertain", 2),
+        ("style-call", "uncertain", 9),
+        ("json-nested-bad", "reject", 5),
+        ("certain-after-define", "reject", 7),
+        ("certain-after-branch", "reject", 5),
+    ],
+)
+def test_a_rejection_the_preprocessor_may_explain_is_uncertain(
+    models: ResolvedModels, name: str, status: str, line: int
+) -> None:
+    source = (FIXTURES / "uncertain" / f"{name}.puml").read_text()
+    verdict = accepts(models, source, raw=True)
+    assert (verdict["accepted"], verdict["status"]) == (False, status)
+    assert failure(verdict)[0] == line
 
 
 def test_multiline_json_affectation_is_one_directive(models: ResolvedModels) -> None:
